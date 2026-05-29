@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Stratoshift Arena — Multiplayer</title>
+<style>
+  html,body{margin:0;height:100%;background:#0a0e1a;color:#e6ecff;font-family:ui-monospace,Menlo,Consolas,monospace;overflow:hidden}
+  #c{display:block;width:100vw;height:100vh;background:#0a0e1a}
+  #hud{position:fixed;top:10px;left:10px;font-size:13px;line-height:1.5;pointer-events:none;text-shadow:0 1px 2px #000}
+  #lb{position:fixed;top:10px;right:10px;font-size:13px;background:rgba(10,14,26,.7);padding:8px 12px;border:1px solid #243;border-radius:8px;min-width:160px}
+  #lb h3{margin:0 0 6px;font-size:12px;color:#8fb}
+  #lb ol{margin:0;padding-left:18px}
+  #start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,8,16,.92)}
+  #start .box{text-align:center;background:#101626;padding:32px 40px;border:1px solid #2a3a5a;border-radius:14px;box-shadow:0 10px 40px #000}
+  #start h1{margin:0 0 4px;font-size:26px;background:linear-gradient(90deg,#5db8ff,#5dff8f);-webkit-background-clip:text;background-clip:text;color:transparent}
+  #start p{margin:4px 0 18px;color:#9ab;font-size:13px}
+  #name{padding:10px 14px;font-size:15px;border-radius:8px;border:1px solid #2a3a5a;background:#0a0e1a;color:#e6ecff;width:220px;font-family:inherit}
+  #go{margin-top:14px;padding:11px 26px;font-size:15px;border:0;border-radius:8px;background:linear-gradient(90deg,#5db8ff,#5dff8f);color:#04101f;font-weight:700;cursor:pointer;font-family:inherit}
+  #dead{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(5,8,16,.85)}
+  #dead .box{text-align:center;background:#101626;padding:28px 40px;border:1px solid #5a2a2a;border-radius:14px}
+  .conn{position:fixed;bottom:10px;left:10px;font-size:11px;color:#678}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="lb"><h3>LEADERBOARD</h3><ol id="lbl"></ol></div>
+<div class="conn" id="conn">connecting…</div>
+
+<div id="start"><div class="box">
+  <h1>STRATOSHIFT ARENA</h1>
+  <p>Multiplayer blob arena · WASD / arrows to move · eat pellets &amp; smaller players</p>
+  <div><input id="name" placeholder="your name" maxlength="16" autocomplete="off" /></div>
+  <button id="go">ENTER ARENA</button>
+</div></div>
+
+<div id="dead"><div class="box">
+  <h1 style="color:#ff7a7a">EATEN</h1>
+  <p id="deadmsg"></p>
+  <button id="go2" style="margin-top:10px;padding:11px 26px;font-size:15px;border:0;border-radius:8px;background:#5db8ff;color:#04101f;font-weight:700;cursor:pointer;font-family:inherit">RESPAWN</button>
+</div></div>
+
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+let W = cv.width = innerWidth, H = cv.height = innerHeight;
+addEventListener('resize', () => { W = cv.width = innerWidth; H = cv.height = innerHeight; });
+
+let ws, myId = null, world = {w:2000,h:2000};
+let state = { players: [], food: [] };
+const keys = {};
+const cam = { x: 1000, y: 1000 };
+
+function wsUrl() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return proto + '//' + location.host + '/ws';
+}
+
+function connect() {
+  ws = new WebSocket(wsUrl());
+  ws.onopen = () => { document.getElementById('conn').textContent = 'connected · ' + location.host; };
+  ws.onclose = () => { document.getElementById('conn').textContent = 'disconnected — retrying…'; setTimeout(connect, 1500); };
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.t === 'welcome') { myId = m.id; world = m.world; }
+    else if (m.t === 'state') { state = m; world = m.world; }
+    else if (m.t === 'dead') {
+      document.getElementById('deadmsg').textContent = 'eaten by ' + m.by + ' · final score ' + m.score;
+      document.getElementById('dead').style.display = 'flex';
+    }
+  };
+}
+connect();
+
+addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
+addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+function sendMove() {
+  if (!ws || ws.readyState !== 1) return;
+  let dx = 0, dy = 0;
+  if (keys['w'] || keys['arrowup']) dy -= 1;
+  if (keys['s'] || keys['arrowdown']) dy += 1;
+  if (keys['a'] || keys['arrowleft']) dx -= 1;
+  if (keys['d'] || keys['arrowright']) dx += 1;
+  ws.send(JSON.stringify({ t: 'move', dx, dy }));
+}
+setInterval(sendMove, 50);
+
+function enter() {
+  const n = (document.getElementById('name').value || 'anon').trim();
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'name', name: n }));
+  document.getElementById('start').style.display = 'none';
+}
+document.getElementById('go').onclick = enter;
+document.getElementById('name').addEventListener('keydown', e => { if (e.key === 'Enter') enter(); });
+document.getElementById('go2').onclick = () => {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'respawn' }));
+  document.getElementById('dead').style.display = 'none';
+};
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  const me = state.players.find(p => p.id === myId);
+  if (me) { cam.x += (me.x - cam.x) * 0.15; cam.y += (me.y - cam.y) * 0.15; }
+  const ox = W/2 - cam.x, oy = H/2 - cam.y;
+
+  // grid
+  ctx.strokeStyle = '#15203a'; ctx.lineWidth = 1;
+  for (let gx = 0; gx <= world.w; gx += 100) { ctx.beginPath(); ctx.moveTo(gx+ox, oy); ctx.lineTo(gx+ox, world.h+oy); ctx.stroke(); }
+  for (let gy = 0; gy <= world.h; gy += 100) { ctx.beginPath(); ctx.moveTo(ox, gy+oy); ctx.lineTo(world.w+ox, gy+oy); ctx.stroke(); }
+
+  for (const f of state.food) {
+    ctx.beginPath(); ctx.fillStyle = f.c; ctx.arc(f.x+ox, f.y+oy, f.r, 0, 7); ctx.fill();
+  }
+  for (const p of state.players) {
+    ctx.beginPath(); ctx.fillStyle = p.c;
+    ctx.arc(p.x+ox, p.y+oy, p.r, 0, 7); ctx.fill();
+    if (p.id === myId) { ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke(); }
+    ctx.fillStyle = '#04101f'; ctx.font = 'bold 12px ui-monospace,monospace'; ctx.textAlign = 'center';
+    ctx.fillText(p.n, p.x+ox, p.y+oy+4);
+  }
+
+  // hud + leaderboard
+  document.getElementById('hud').innerHTML = me
+    ? 'score: <b>'+me.s+'</b> · size: '+me.r+' · players online: '+state.players.length
+    : 'players online: '+state.players.length;
+  const top = [...state.players].sort((a,b)=>b.s-a.s).slice(0,8);
+  document.getElementById('lbl').innerHTML = top.map(p =>
+    '<li'+(p.id===myId?' style="color:#5dff8f"':'')+'>'+p.n+' — '+p.s+'</li>').join('');
+
+  requestAnimationFrame(draw);
+}
+draw();
+</script>
+</body>
+</html>

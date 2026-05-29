@@ -1,0 +1,8 @@
+{
+  "name": "stratoshift-scoreboard-api",
+  "version": "1.0.0",
+  "description": "Scoreboard REST API for Stratoshift Arena — stores high scores, serves JSON leaderboard",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": {}
+}
